@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="fr" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Market 237</title>
+<style>
+body{font-family:sans-serif;margin:0 auto;max-width:520px;padding:16px;background:#f4f6f5;color:#111}
+h1{margin:0;color:#1f5c4a}
+input,textarea,select,button{width:100%;box-sizing:border-box;padding:12px;margin:5px 0;font-size:16px;border-radius:8px;border:1px solid #bbb}
+button{background:#1f5c4a;color:#fff;border:0}
+nav{display:flex;gap:5px}
+.c{background:#fff;padding:12px;border-radius:10px;margin:10px 0;white-space:pre-wrap}
+.p{border:2px solid #e6b440}
+</style>
+</head>
+<body>
+<h1>Market 237</h1>
+<p>Les services de ton quartier.</p>
+<nav>
+<button id="nf">Fil</button><button id="np">Publier</button>
+<button id="ns">Mon solde</button><button id="na" hidden>Admin</button>
+</nav>
+
+<div id="compte" class="c">
+<input id="mail" type="email" placeholder="Ton e-mail">
+<input id="mdp" type="password" placeholder="Mot de passe (6 caractères minimum)">
+<button id="in">Se connecter</button>
+<button id="up">Créer un compte</button>
+</div>
+<button id="out" hidden>Se déconnecter</button>
+
+<div id="pub" hidden>
+<input id="nom" placeholder="Ton nom ou commerce">
+<textarea id="txt" placeholder="Ce que tu proposes"></textarea>
+<input id="tel" type="tel" placeholder="Ton WhatsApp (ex : 2376XXXXXXXX)">
+<select id="type">
+<option value="n">Post normal : 500 F</option>
+<option value="p">Post premium : 3000 F</option>
+</select>
+<div class="c">Paie avant la validation :
+Orange Money : 657373577
+MTN MoMo : 677615749</div>
+<button id="send">Publier</button>
+</div>
+
+<div id="liste"></div>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,collection,addDoc,getDocs,query,where,updateDoc,deleteDoc,doc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const app=initializeApp({
+apiKey:"AIzaSyB6lJ7QNaMqUJCgRL7ZAN1Ojd0TAaIWpE4",
+authDomain:"market237-101f2.firebaseapp.com",
+projectId:"market237-101f2",
+storageBucket:"market237-101f2.firebasestorage.app",
+messagingSenderId:"678076868207",
+appId:"1:678076868207:web:35baa42569d805b2af0f9a"
+});
+const auth=getAuth(app), db=getFirestore(app), posts=collection(db,"posts");
+const $=id=>document.getElementById(id);
+let user=null, admin=false, vue="fil";
+
+const get=async(champ,val)=>(await getDocs(query(posts,where(champ,"==",val))))
+.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.date-a.date);
+
+function carte(t,premium){
+const d=document.createElement("div");
+d.className="c"+(premium?" p":"");
+d.textContent=t;
+$("liste").append(d);
+return d;
+}
+function bouton(parent,t,action){
+const b=document.createElement("button");
+b.textContent=t;
+b.onclick=action;
+parent.append(b);
+}
+const wa=(num,msg)=>location.href="https://wa.me/"+num+(msg?"?text="+encodeURIComponent(msg):"");
+
+async function voir(v){
+vue=v;
+$("liste").textContent="";
+$("pub").hidden=!(v==="pub"&&user);
+try{
+if(v==="pub"&&!user) carte("Connecte-toi ou crée un compte pour publier.");
+if(v==="fil"){
+const l=(await get("statut","valide")).sort((a,b)=>b.premium-a.premium);
+if(!l.length) carte("Aucun post pour le moment.");
+l.forEach(p=>{
+const d=carte((p.premium?"⭐ ":"")+p.nom+"\n"+p.texte,p.premium);
+bouton(d,"Contacter sur WhatsApp",()=>wa(p.tel.replace(/\D/g,"")));
+});
+}
+if(v==="solde"){
+if(!user) return carte("Connecte-toi pour voir ton solde.");
+const l=await get("uid",user.uid);
+const s=l.filter(p=>p.statut==="valide"&&!p.gratuit).reduce((t,p)=>t+(p.premium?1000:200),0);
+carte("Ton solde : "+s+" F");
+l.forEach(p=>carte(p.texte+"\n"+(p.statut==="valide"?"✅ Validé":"⏳ En attente")));
+}
+if(v==="admin"){
+const l=await get("statut","attente");
+if(!l.length) carte("Rien à valider.");
+l.forEach(p=>{
+const d=carte("Réf "+p.id.slice(0,6)+" · "+(p.premium?"PREMIUM 3000 F":"500 F")+"\n"+p.nom+" · "+p.tel+"\n"+p.texte);
+bouton(d,"Valider (paiement reçu)",async()=>{await updateDoc(doc(db,"posts",p.id),{statut:"valide"});voir("admin")});
+bouton(d,"Supprimer",async()=>{await deleteDoc(doc(db,"posts",p.id));voir("admin")});
+});
+}
+}catch(e){carte("Erreur : "+e.code)}
+}
+
+$("send").onclick=async()=>{
+const nom=$("nom").value.trim(), texte=$("txt").value.trim(), tel=$("tel").value.trim();
+if(!nom||!texte||!tel) return alert("Remplis tous les champs.");
+const premium=$("type").value==="p";
+$("send").disabled=true;
+try{
+const r=await addDoc(posts,{uid:user.uid,nom,texte,tel,premium,gratuit:admin,statut:admin?"valide":"attente",date:Date.now()});
+$("txt").value="";
+if(admin) voir("fil");
+else wa("237677615749","Market 237, réf "+r.id.slice(0,6)+". J'ai payé "+(premium?3000:500)+" F. Code de transaction : ");
+}catch(e){alert("Erreur : "+e.code)}
+$("send").disabled=false;
+};
+
+const acces=f=>f(auth,$("mail").value.trim(),$("mdp").value).catch(e=>alert("Erreur : "+e.code));
+$("in").onclick=()=>acces(signInWithEmailAndPassword);
+$("up").onclick=()=>acces(createUserWithEmailAndPassword);
+$("out").onclick=()=>signOut(auth);
+$("nf").onclick=()=>voir("fil");
+$("np").onclick=()=>voir("pub");
+$("ns").onclick=()=>voir("solde");
+$("na").onclick=()=>voir("admin");
+
+onAuthStateChanged(auth,async u=>{
+user=u;
+$("compte").hidden=!!u;
+$("out").hidden=!u;
+admin=false;
+if(u){try{await get("statut","attente");admin=true}catch(e){}}
+$("na").hidden=!admin;
+voir(vue);
+});
+</script>
+</body>
+</html>
